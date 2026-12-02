@@ -108,3 +108,17 @@ test("snippet refs and integrator conflicts", () => {
   const conflict = integrate([[{ path: "a.ts", newContent: "x" }], [{ path: "a.ts", newContent: "y" }]]);
   assert.equal(conflict.ok, false);
 });
+
+test("downgrade in manifest fails even when lock text mentions new version", () => {
+  const downgraded = JSON.stringify({ dependencies: { zod: "^3.23.8" } });
+  const diffWithNew = '"zod": {"version":"4.0.0"} ^4.0.0';
+  assert.equal(checkUpgradePreserved(downgraded, diffWithNew, "zod", "4.0.0").ok, false);
+  const good = JSON.stringify({ dependencies: { zod: "^4.0.0" } });
+  assert.equal(checkUpgradePreserved(good, diffWithNew, "zod", "4.0.0").ok, true);
+});
+
+test("undeclared dep falls back to lockfile new-version evidence (Patro case)", () => {
+  const patroPkg = JSON.stringify({ dependencies: { react: "^18.3.1" } });
+  assert.equal(checkUpgradePreserved(patroPkg, '"zod": {"version":"4.0.0"}', "zod", "4.0.0").ok, true);
+  assert.equal(checkUpgradePreserved(patroPkg, '"zod": {"version":"3.23.8"}', "zod", "4.0.0").ok, false);
+});

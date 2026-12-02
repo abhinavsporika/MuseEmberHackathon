@@ -1,0 +1,9 @@
+npm ci
+added 1 package
+npm run build
+> tsc --noEmit
+src/profile.ts(5,18): error TS2345: Argument of type '{ required_error: string; invalid_type_error: string; }' is not assignable to parameter of type 'string | stringExtractorOptions'.
+  Object literal may only specify known properties, and 'required_error' does not exist in type 'stringExtractorOptions'.
+src/profile.ts(6,19): error TS2345: Argument of type '{ required_error: string; invalid_type_error: string; }' is not assignable to parameter of type 'string | stringExtractorOptions'.
+src/profile.ts(7,18): error TS2345: Argument of type '{ required_error: string; invalid_type_error: string; }' is not assignable to parameter of type 'string | stringExtractorOptions'.
+npm ERR! Build failed.

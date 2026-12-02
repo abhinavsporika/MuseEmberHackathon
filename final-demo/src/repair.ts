@@ -2,17 +2,17 @@
 // Opens a PR only on a green container build. 3 attempts max; any token
 // cap breach aborts the run immediately with no PR.
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { join, extname } from "node:path";
 import { TokenBudget, CappedError } from "./tokenBudget.js";
 import { sliceInputs } from "./slices.js";
 import { guardPatch, checkUpgradePreserved, guardSuppressions } from "./guards.js";
 import type { FailureClass } from "./guards.js";
 import { testInContainer } from "./container.js";
 import { requestFix, mockFix } from "./llm.js";
-import { openPR, createBranch, commitAll } from "./pr.js";
+import { openPR, createBranch, commitAll, pushBranch } from "./pr.js";
 import { classify, triageToFailureClass } from "./triage.js";
-import { extractSnippets } from "./sliceSnippets.js";
+import { extractSnippets, referencedLines } from "./sliceSnippets.js";
 import { runWorkers } from "./workers/pool.js";
 import { integrate } from "./workers/integrate.js";
 
@@ -38,21 +38,55 @@ export interface RepairResult {
   tally: ReturnType<TokenBudget["tally"]>;
 }
 
-function loadRepoFiles(repo: string, upgradedName: string): { path: string; content: string }[] {
-  const candidates = [
-    "package.json",
-    "src/index.ts",
-    "src/index.js",
-    "src/main.ts",
-    "tsconfig.json",
-  ];
-  const out: { path: string; content: string }[] = [];
-  for (const rel of candidates) {
-    const abs = join(repo, rel);
-    if (existsSync(abs)) out.push({ path: rel, content: readFileSync(abs, "utf8").slice(0, 12_000) });
-  }
+function loadRepoFiles(repo: string, upgradedName: string, rawLog?: string): { path: string; content: string }[] {
   void upgradedName;
+  const out: { path: string; content: string }[] = [];
+  const seen = new Set<string>();
+  const push = (rel: string) => {
+    if (seen.has(rel)) return;
+    const abs = join(repo, rel);
+    if (!existsSync(abs)) return;
+    try {
+      if (!statSync(abs).isFile()) return;
+    } catch { return; }
+    seen.add(rel);
+    out.push({ path: rel, content: readFileSync(abs, "utf8").slice(0, 12_000) });
+  };
+  // 1. Files named in the CI log (the failing ones the model must see).
+  if (rawLog) {
+    for (const ref of referencedLines(rawLog)) push(ref.path);
+  }
+  // 2. Always include manifest + entrypoints + tsconfig.
+  for (const rel of ["package.json", "src/index.ts", "src/index.js", "src/main.ts", "tsconfig.json"]) push(rel);
+  // 3. Walk src/ so single-worker mode sees e.g. src/lib/*.ts even when
+  //    the log format above misses (e.g. tiny src/index.ts repos work via 2).
+  const walk = (dir: string, depth: number): void => {
+    if (depth > 4 || out.length >= 12) return;
+    let entries: string[] = [];
+    try { entries = readdirSync(dir); } catch { return; }
+    for (const e of entries.sort()) {
+      if (e.startsWith(".") || e === "node_modules") continue;
+      const abs = join(dir, e);
+      let st: ReturnType<typeof statSync>;
+      try { st = statSync(abs); } catch { continue; }
+      if (st.isDirectory()) { walk(abs, depth + 1); continue; }
+      const ext = extname(abs);
+      if (![".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"].includes(ext)) continue;
+      if (/(\.test\.|\.spec\.)/.test(e)) continue;
+      const rel = abs.slice(repo.length).replace(/^\//, "");
+      push(rel);
+      if (out.length >= 12) return;
+    }
+  };
+  try { walk(join(repo, "src"), 0); } catch { /* no src/ */ }
   return out;
+}
+
+function effectivePackageJson(repo: string, patches: { path: string; newContent: string }[]): string {
+  const patched = patches.find((p) => p.path === "package.json" || p.path.endsWith("/package.json"));
+  if (patched) return patched.newContent;
+  const abs = join(repo, "package.json");
+  return existsSync(abs) ? readFileSync(abs, "utf8") : "";
 }
 
 function usdRatesFromEnv(): { inputPerM: number; outputPerM: number } | undefined {
@@ -87,7 +121,7 @@ async function repairMulti(opts: RepairOpts, budget: TokenBudget, rawLog: string
   try {
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       budget.markAttempt();
-      const workerPatches = await runWorkers(snippets, { modelContext: modelContext + (priorFeedback ? `\n\nPrevious: ${priorFeedback}` : ""), budget, mock: opts.mock });
+      const workerPatches = await runWorkers(snippets, { modelContext: modelContext + (priorFeedback ? `\n\nPrevious: ${priorFeedback}` : ""), budget, mock: opts.mock, attempt });
       const merged = integrate(workerPatches);
       if (!merged.ok) {
         priorFeedback = merged.reason;
@@ -108,7 +142,7 @@ async function repairMulti(opts: RepairOpts, budget: TokenBudget, rawLog: string
         const s = guardSuppressions(p.newContent);
         if (!s.ok) throw new Error(s.reason);
       }
-      const pkg = existsSync(join(opts.repo, "package.json")) ? readFileSync(join(opts.repo, "package.json"), "utf8") : "";
+      const pkg = effectivePackageJson(opts.repo, patches);
       const preserved = checkUpgradePreserved(pkg, rawDiff, opts.upgradedName, opts.newVersion);
       if (!preserved.ok) {
         priorFeedback = `Upgrade check failed: ${preserved.reason}.`;
@@ -119,6 +153,7 @@ async function repairMulti(opts: RepairOpts, budget: TokenBudget, rawLog: string
         const abs = join(opts.repo, p.path);
         backups.push({ path: abs, content: existsSync(abs) ? readFileSync(abs, "utf8") : "" });
       }
+      let attemptPassed = false;
       try {
         for (const p of patches) {
           mkdirSync(join(opts.repo, p.path, ".."), { recursive: true });
@@ -132,14 +167,15 @@ async function repairMulti(opts: RepairOpts, budget: TokenBudget, rawLog: string
           if (!opts.dryRun) {
             createBranch(opts.repo, branch);
             commitAll(opts.repo, `fix: adapt to ${opts.upgradedName}@${opts.newVersion}`);
+            pushBranch(opts.repo, branch);
             prUrl = openPR({ repo: opts.repo, branch, title: `fix: adapt to ${opts.upgradedName}@${opts.newVersion}`, body, dryRun: opts.dryRun });
           }
+          attemptPassed = true;
           return { ok: true, prUrl, reason: body, tally: budget.tally() };
         }
         priorFeedback = `Container build failed:\n${result.logTail.slice(-2000)}`;
       } finally {
-        const passed = priorFeedback === undefined;
-        if (!passed) {
+        if (!attemptPassed) {
           for (const b of backups) writeFileSync(b.path, b.content, "utf8");
         }
       }
@@ -158,7 +194,7 @@ export async function repair(opts: RepairOpts): Promise<RepairResult> {
   const budget = new TokenBudget({ rates: usdRatesFromEnv() });
   const rawLog = readFileSync(opts.logFile, "utf8");
   const rawDiff = readFileSync(opts.diffFile, "utf8");
-  const repoFiles = loadRepoFiles(opts.repo, opts.upgradedName);
+  const repoFiles = loadRepoFiles(opts.repo, opts.upgradedName, rawLog);
   const humanFixLines = opts.humanFixLines ?? 15;
 
   const { modelContext } = sliceInputs(rawLog, rawDiff, repoFiles);
@@ -197,9 +233,7 @@ export async function repair(opts: RepairOpts): Promise<RepairResult> {
         const s = guardSuppressions(p.newContent);
         if (!s.ok) throw new Error(s.reason);
       }
-      const pkg = existsSync(join(opts.repo, "package.json"))
-        ? readFileSync(join(opts.repo, "package.json"), "utf8")
-        : "";
+      const pkg = effectivePackageJson(opts.repo, patches);
       const preserved = checkUpgradePreserved(pkg, rawDiff, opts.upgradedName, opts.newVersion);
       if (!preserved.ok) {
         priorFeedback = `Upgrade check failed: ${preserved.reason}.`;
@@ -212,6 +246,7 @@ export async function repair(opts: RepairOpts): Promise<RepairResult> {
         const abs = join(opts.repo, p.path);
         backups.push({ path: abs, content: existsSync(abs) ? readFileSync(abs, "utf8") : "" });
       }
+      let attemptPassed = false;
       try {
         for (const p of patches) {
           mkdirSync(join(opts.repo, p.path, ".."), { recursive: true });
@@ -225,16 +260,18 @@ export async function repair(opts: RepairOpts): Promise<RepairResult> {
           if (!opts.dryRun) {
             createBranch(opts.repo, branch);
             commitAll(opts.repo, `fix: adapt to ${opts.upgradedName}@${opts.newVersion}`);
+            pushBranch(opts.repo, branch);
             prUrl = openPR({ repo: opts.repo, branch, title: `fix: adapt to ${opts.upgradedName}@${opts.newVersion}`, body, dryRun: opts.dryRun });
           }
+          attemptPassed = true;
           return { ok: true, prUrl, reason: fix.summary || "build passed", tally: budget.tally() };
         }
         priorFeedback = `Container build failed:\n${result.logTail.slice(-2000)}`;
       } finally {
-        // Restore originals when the attempt fails so the next attempt starts clean.
-        // (On success the fixed files stay for the PR.)
-        const passed = priorFeedback === undefined;
-        if (!passed) {
+        // Restore originals only when this attempt failed so a retry starts
+        // clean; on success the fixed files stay for the PR. (Previously
+        // this keyed off priorFeedback, which reverted a successful retry.)
+        if (!attemptPassed) {
           for (const b of backups) writeFileSync(b.path, b.content, "utf8");
         }
       }

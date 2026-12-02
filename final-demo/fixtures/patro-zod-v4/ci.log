@@ -1,0 +1,11 @@
+npm ci
+added 2 packages
+npm run build
+> tsc && vite build
+src/lib/profileSchema.ts(11,10): error TS2345: Argument of type '{ required_error: string; invalid_type_error: string; }' is not assignable to parameter of type 'string | stringExtractorOptions'.
+  Object literal may only specify known properties, and 'required_error' does not exist in type 'stringExtractorOptions'.
+src/lib/settingsSchema.ts(11,10): error TS2345: Argument of type '{ required_error: string; invalid_type_error: string; }' is not assignable to parameter of type 'string | stringExtractorOptions'.
+  Object literal may only specify known properties, and 'required_error' does not exist in type 'stringExtractorOptions'.
+src/lib/patternSchema.ts(11,10): error TS2345: Argument of type '{ required_error: string; invalid_type_error: string; }' is not assignable to parameter of type 'string | stringExtractorOptions'.
+  Object literal may only specify known properties, and 'required_error' does not exist in type 'stringExtractorOptions'.
+npm ERR! Build failed.

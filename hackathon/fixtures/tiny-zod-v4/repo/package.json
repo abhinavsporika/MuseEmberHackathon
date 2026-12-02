@@ -1,0 +1,16 @@
+{
+  "name": "tiny-zod-v4",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "node -e \"import('./dist/index.js').then(()=>{console.log('smoke ok')})\""
+  },
+  "dependencies": {
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0"
+  }
+}

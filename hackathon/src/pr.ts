@@ -25,3 +25,12 @@ export function commitAll(repo: string, message: string): void {
     if ((r.status ?? 1) !== 0) throw new Error(`git ${argv.join(" ")} failed: ${(r.stderr ?? "").slice(0, 400)}`);
   }
 }
+
+export function pushBranch(repo: string, branch: string): void {
+  const r = spawnSync("git", ["push", "-u", "origin", branch], {
+    cwd: repo,
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  if ((r.status ?? 1) !== 0) throw new Error(`git push ${branch} failed: ${(r.stderr ?? "").slice(0, 800)}`);
+}

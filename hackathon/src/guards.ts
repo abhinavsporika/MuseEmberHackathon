@@ -148,21 +148,44 @@ export function guardPatch(patches: CandidatePatch[], upgradedName: string, newV
   return { ok: true };
 }
 
-// Check the *installed* version of the upgraded package after the patch.
-// Returns false when the new version is not present (downgrade/pin-back).
-export function checkUpgradePreserved(packageJsonContent: string, lockOrPkg: string, upgradedName: string, newVersion: string): GuardResult {
-  const hay = packageJsonContent + "\n" + lockOrPkg;
-  const wanted = `"${upgradedName}"`;
-  if (!hay.includes(wanted) && !hay.includes(upgradedName)) {
-    return { ok: false, reason: `upgrade lost: ${upgradedName} not found in manifest/lockfile` };
+// Check the upgrade is still installed after the patch. Callers pass the
+// *effective* package.json (patched content when the patch touches it).
+// If the manifest declares the dep, its major must match newVersion — a
+// downgrade must fail even when the upgrade-diff text still mentions the
+// new version. If the manifest doesn't declare it (e.g. transitive dep,
+// as in the Patro demo), fall back to the lockfile/diff mentioning the
+// new version.
+export function checkUpgradePreserved(packageJsonContent: string, lockOrDiff: string, upgradedName: string, newVersion: string): GuardResult {
+  const newMajor = newVersion.split(".")[0];
+  try {
+    const pkg = JSON.parse(packageJsonContent) as Record<string, Record<string, string> | undefined>;
+    const sections = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies", "overrides", "resolutions"] as const;
+    let declared: string | undefined;
+    for (const s of sections) {
+      const v = pkg[s]?.[upgradedName];
+      if (typeof v === "string") { declared = v; break; }
+    }
+    if (declared !== undefined) {
+      const m = declared.match(/(\d+)/);
+      if (!m || m[1] !== newMajor) {
+        return { ok: false, reason: `upgrade not preserved: ${upgradedName} @ ${declared} is not ${newVersion} (pin/downgrade rejected)` };
+      }
+      return { ok: true };
+    }
+  } catch {
+    // fall through to text checks
   }
-  // newVersion major must be present somewhere in the manifest/lockfile text.
-  const major = newVersion.split(".")[0];
-  if (!hay.includes(newVersion) && !new RegExp(`"${upgradedName}"[^}]*"${major}`).test(hay)) {
-    return { ok: false, reason: `upgrade not preserved: ${newVersion} not installed (pin/downgrade rejected)` };
+  if (packageJsonContent.includes(upgradedName)) {
+    if (!packageJsonContent.includes(newVersion) && !new RegExp(`"${upgradedName}"[^}]*"${newMajor}`).test(packageJsonContent)) {
+      return { ok: false, reason: `upgrade not preserved: ${newVersion} not installed (pin/downgrade rejected)` };
+    }
+    return { ok: true };
   }
-  // Explicit downgrade signal: range pinned to old version exactly.
-  return { ok: true };
+  // Dep not declared in manifest: need lockfile/diff evidence of new version.
+  if (lockOrDiff.includes(newVersion) || new RegExp(`"${upgradedName}"[^}]*"${newMajor}`).test(lockOrDiff)) {
+    return { ok: true };
+  }
+  return { ok: false, reason: `upgrade lost: ${upgradedName}@${newVersion} not found in manifest or lockfile` };
 }
 
 export function guardDiffLines(diffText: string, humanFixLines: number): GuardResult {

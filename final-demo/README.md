@@ -44,7 +44,7 @@ final-demo/
 ## The 7 demo stages
 
 1. **Build** — `npm run build` proves the agent compiles.
-2. **Tests** — 13 automated checks (budget, guards, triage, snippets).
+2. **Tests** — 15 automated checks (budget, guards, triage, snippets).
 3. **Triage + slices** — deterministic classifier + 24k context cap. Model sees slices, never whole repo.
 4. **Guards** — valid fix passes; test edits, suppressions, downgrades blocked *before* any container runs.
 5. **Budget** — hard 100k tokens/run + 200k/request guard. Abort = `capped`, no PR. Well under $10.

@@ -1,0 +1,8 @@
+npm ci
+added 2 packages
+npm test
+> echo-a@1.0.0 test
+> node -e "import('./src/index.js').then(m=>console.log(m.greet()))"
+TypeError: greeting is not a function
+    at Object.<anonymous> (src/index.js:3:11)
+npm ERR! Test failed.
