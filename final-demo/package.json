@@ -1,0 +1,23 @@
+{
+  "name": "ci-fix-agent",
+  "version": "0.1.0",
+  "description": "Muse Ember agent that fixes CI builds broken by dependency upgrades, opening a PR only when the build passes",
+  "type": "module",
+  "bin": {
+    "ci-fix": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "node --loader tsx/esm src/cli.ts",
+    "test": "npm run build && node --test dist/*.test.js",
+    "smoke": "node dist/cli.js --help"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^20.12.0",
+    "tsx": "^4.16.0",
+    "typescript": "^5.5.0"
+  }
+}

@@ -1,0 +1,20 @@
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -9,7 +9,7 @@
+   "dependencies": {
+-    "zod": "^3.23.8"
++    "zod": "^4.0.0"
+   }
+ }
+diff --git a/package-lock.json b/package-lock.json
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -11,7 +11,7 @@
+   "dependencies": {
+     "node_modules/zod": {
+-      "version": "3.23.8"
++      "version": "4.0.0"
+     }
+   }
+ }
