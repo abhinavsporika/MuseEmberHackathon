@@ -22,6 +22,19 @@ node dist/cli.js repair --repo broken-patro \
   --package zod --version 4.0.0 --human-lines 30 --workers 3
 ```
 
+Live CI dashboard (dependency-free, Muse Ember metrics — tokens, budget bar, attempts, PR status, auto-refresh):
+
+```bash
+cd final-demo
+npm install
+node dist/dashboard.js --port 3000
+# then open http://127.0.0.1:3000/ in a browser. Metrics API: http://127.0.0.1:3000/api/metrics
+# Or run + serve together (stays up after the run):
+node dist/cli.js repair --repo broken-patro --log fixtures/patro-zod-v4/ci.log --diff fixtures/patro-zod-v4/upgrade.diff --package zod --version 4.0.0 --workers 3 --mock --dry-run --dashboard 3000
+```
+
+Each run writes a record to `runs/` (`CI_FIX_RUNS_DIR` to override); the dashboard reads it live. With no runs yet it shows an honest empty state, not fake numbers.
+
 ## What’s here
 
 ```

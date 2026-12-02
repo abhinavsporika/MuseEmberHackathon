@@ -10,7 +10,8 @@
     "build": "tsc",
     "dev": "node --loader tsx/esm src/cli.ts",
     "test": "npm run build && node --test dist/*.test.js",
-    "smoke": "node dist/cli.js --help"
+    "smoke": "node dist/cli.js --help",
+    "dashboard": "node dist/dashboard.js --port 3000"
   },
   "engines": {
     "node": ">=20"

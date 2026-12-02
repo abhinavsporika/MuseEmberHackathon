@@ -102,5 +102,6 @@ echo "   3. 3 mock workers each fixed 1 file in parallel (offline; live calls Mu
 echo "   4. guards passed (upgrade kept, no test/CI edits, no suppressions, diff capped)"
 echo "   5. mock container skipped (offline) -> dry-run PR; live runs Docker proof then gh pr create"
 echo
+echo "Dashboard: node dist/dashboard.js --port 3000  (then open http://127.0.0.1:3000/ in a browser)"
 echo "Done. Live mode: MUSE_EMBER_API_KEY=... ./demo --live  (needs Docker + internet)"
 echo "Manual: node dist/cli.js repair --repo broken-patro --log fixtures/patro-zod-v4/ci.log --diff fixtures/patro-zod-v4/upgrade.diff --package zod --version 4.0.0 --workers 3"

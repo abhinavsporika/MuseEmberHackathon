@@ -7,3 +7,6 @@ dist/
 !fixtures/**/*.log
 .tally.json
 .work/
+
+# CI dashboard run records (local only; not submitted)
+runs/
